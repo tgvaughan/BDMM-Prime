@@ -19,17 +19,20 @@
 
 package bdmmprime.distribution;
 
+import bdmmprime.distribution.flow.NoFlowFallbackExtension;
 import bdmmprime.distribution.flow.flowSystems.InitialMatrixStrategy;
 import bdmmprime.parameterization.*;
 import bdmmprime.util.ProcessLength;
 import beast.base.evolution.tree.TreeParser;
 import beast.base.evolution.tree.Tree;
 import beast.base.spec.domain.NonNegativeReal;
+import beast.base.spec.domain.Real;
 import beast.base.spec.domain.UnitInterval;
 import beast.base.spec.inference.parameter.RealScalarParam;
 import beast.base.spec.inference.parameter.RealVectorParam;
 import beast.base.spec.inference.parameter.SimplexParam;
 import org.apache.commons.math3.special.Gamma;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -41,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * Likelihood tests for the {@link BirthDeathMigrationDistribution} facade, run against both engines.
  */
+@ExtendWith(NoFlowFallbackExtension.class)
 public class BirthDeathMigrationLikelihoodTest {
 
     /**
@@ -2121,10 +2125,15 @@ public class BirthDeathMigrationLikelihoodTest {
     @ParameterizedTest
     @MethodSource("getParameterizations")
     public void testTypeDependentRhoCrossedByLineages(Engine method, InitialMatrixStrategy initialStateStrategy, boolean useInverseFlow, boolean parallelize, boolean useAnalyticalSingleTypeSolution) {
+        double[] rhoTimes = {5.0, 6.0};
+        double[] rhoProbabilities = {0.3, 0.45, 0.3, 0.6};
+
         BirthDeathMigrationDistribution density = this.getTypeDependentRhoDensity(
+                rhoTimes, rhoProbabilities,
                 method, initialStateStrategy, useInverseFlow, parallelize, useAnalyticalSingleTypeSolution
         );
         BirthDeathMigrationDistribution reference = this.getTypeDependentRhoDensity(
+                rhoTimes, rhoProbabilities,
                 Engine.classic, InitialMatrixStrategy.identity, false, false, false
         );
 
@@ -2132,10 +2141,56 @@ public class BirthDeathMigrationLikelihoodTest {
     }
 
     /**
-     * Builds a density where the tips 3 and 4 are psi-sampled, tip 2 is rho-sampled at age 1 and
-     * tip 1 is rho-sampled at age 0. The lineage leading to tip 1 crosses the rho-sampling event at age 1.
+     * Test for rho sampling events that lie before the start or after the end of the process.
+     * 2 types, migration, psi-sampling and rho-sampling events at times -1, 5, 6 and 8 with a process length of 6.
+     * The events at times -1 and 8 must not have any effect, which is why the reference is the classic
+     * engine without these events.
      */
-    private BirthDeathMigrationDistribution getTypeDependentRhoDensity(Engine method, InitialMatrixStrategy initialStateStrategy, boolean useInverseFlow, boolean parallelize, boolean useAnalyticalSingleTypeSolution) {
+    @ParameterizedTest
+    @MethodSource("getParameterizations")
+    public void testRhoSamplingOutsideProcess(Engine method, InitialMatrixStrategy initialStateStrategy, boolean useInverseFlow, boolean parallelize, boolean useAnalyticalSingleTypeSolution) {
+        BirthDeathMigrationDistribution density = this.getTypeDependentRhoDensity(
+                new double[] {-1.0, 5.0, 6.0, 8.0}, new double[] {0.7, 0.2, 0.3, 0.45, 0.3, 0.6, 0.8, 0.5},
+                method, initialStateStrategy, useInverseFlow, parallelize, useAnalyticalSingleTypeSolution
+        );
+        BirthDeathMigrationDistribution reference = this.getTypeDependentRhoDensity(
+                new double[] {5.0, 6.0}, new double[] {0.3, 0.45, 0.3, 0.6},
+                Engine.classic, InitialMatrixStrategy.identity, false, false, false
+        );
+
+        assertEquals(reference.calculateLogP(), density.calculateLogP(), 1e-5);
+    }
+
+    /**
+     * Test for an internal node that lies exactly on an interval boundary.
+     * 2 types, migration, psi-sampling and rho-sampling events at times 5 and 6. Additional events at time -0.1,
+     * which is before the process start, and at time 4, where the rho-sampling probability is zero, create interval
+     * boundaries. The parent of the tips 1 and 2 is at time 4.
+     * The additional boundaries must not have any effect, which is why the reference is the classic
+     * engine without these events.
+     */
+    @ParameterizedTest
+    @MethodSource("getParameterizations")
+    public void testInternalNodeAtIntervalBoundary(Engine method, InitialMatrixStrategy initialStateStrategy, boolean useInverseFlow, boolean parallelize, boolean useAnalyticalSingleTypeSolution) {
+        // the numerical integration from time -0.1 to 4 ends slightly before time 4 due to rounding errors
+        BirthDeathMigrationDistribution density = this.getTypeDependentRhoDensity(
+                new double[] {-0.1, 4.0, 5.0, 6.0}, new double[] {0.7, 0.2, 0.0, 0.0, 0.3, 0.45, 0.3, 0.6},
+                method, initialStateStrategy, useInverseFlow, parallelize, useAnalyticalSingleTypeSolution
+        );
+        BirthDeathMigrationDistribution reference = this.getTypeDependentRhoDensity(
+                new double[] {5.0, 6.0}, new double[] {0.3, 0.45, 0.3, 0.6},
+                Engine.classic, InitialMatrixStrategy.identity, false, false, false
+        );
+
+        assertEquals(reference.calculateLogP(), density.calculateLogP(), 1e-5);
+    }
+
+    /**
+     * Builds a density with rho sampling at the given times, with one probability per type for each time. The tips
+     * 3 and 4 are psi-sampled. With rho sampling at times 5 and 6, tip 2 is rho-sampled at age 1 and tip 1 is
+     * rho-sampled at age 0. The lineage leading to tip 1 crosses the rho-sampling event at age 1.
+     */
+    private BirthDeathMigrationDistribution getTypeDependentRhoDensity(double[] rhoTimes, double[] rhoProbabilities, Engine method, InitialMatrixStrategy initialStateStrategy, boolean useInverseFlow, boolean parallelize, boolean useAnalyticalSingleTypeSolution) {
         Tree tree = new TreeParser(
                 "((3[&type=0] : 1.5, 4[&type=1] : 0.5) : 1 , (1[&type=1] : 2, 2[&type=0] : 1) : 3);",
                 false);
@@ -2160,8 +2215,8 @@ public class BirthDeathMigrationLikelihoodTest {
                         null,
                         new RealVectorParam<>(new double[] {0.5, 0.3}, NonNegativeReal.INSTANCE)),
                 "rhoSampling", new TimedParameter(
-                        new RealVectorParam<>(new double[] {5.0, 6.0}, NonNegativeReal.INSTANCE),
-                        new RealVectorParam<>(new double[] {0.3, 0.45, 0.3, 0.6}, UnitInterval.INSTANCE), 2),
+                        new RealVectorParam<>(rhoTimes, Real.INSTANCE),
+                        new RealVectorParam<>(rhoProbabilities, UnitInterval.INSTANCE), 2),
                 "removalProb", new SkylineVectorParameter(
                         null,
                         new RealVectorParam<>(new double[] {1.0}, UnitInterval.INSTANCE), 2));
@@ -2205,6 +2260,27 @@ public class BirthDeathMigrationLikelihoodTest {
     }
 
     /**
+     * Test for a rate change that lies after the end of the process.
+     * 2 types, migration, birth rate changes at ages -2 and 1 with a process length of 6.
+     * The change at age -2 must not have any effect, which is why the reference is the classic
+     * engine without this change.
+     */
+    @ParameterizedTest
+    @MethodSource("getParameterizations")
+    public void testRateChangeAfterProcessEnd(Engine method, InitialMatrixStrategy initialStateStrategy, boolean useInverseFlow, boolean parallelize, boolean useAnalyticalSingleTypeSolution) {
+        BirthDeathMigrationDistribution density = this.getBirthRateChangeDensity(
+                new double[] {-2.0, 1.0}, new double[] {3.0, 2.0, 1.2},
+                method, initialStateStrategy, useInverseFlow, parallelize, useAnalyticalSingleTypeSolution
+        );
+        BirthDeathMigrationDistribution reference = this.getBirthRateChangeDensity(
+                new double[] {1.0}, new double[] {2.0, 1.2},
+                Engine.classic, InitialMatrixStrategy.identity, false, false, false
+        );
+
+        assertEquals(reference.calculateLogP(), density.calculateLogP(), 1e-5);
+    }
+
+    /**
      * Builds a density where the birth rate changes at the given ages. The birth rate values are
      * ordered from the most recent to the oldest interval.
      */
@@ -2220,7 +2296,7 @@ public class BirthDeathMigrationLikelihoodTest {
                 "typeSet", new TypeSet(2),
                 "processLength", processLength,
                 "birthRate", new SkylineVectorParameter(
-                        new RealVectorParam<>(birthRateChangeAges, NonNegativeReal.INSTANCE),
+                        new RealVectorParam<>(birthRateChangeAges, Real.INSTANCE),
                         new RealVectorParam<>(birthRates, NonNegativeReal.INSTANCE), 2, processLength),
                 "deathRate", new SkylineVectorParameter(
                         null,

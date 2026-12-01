@@ -28,7 +28,8 @@ import java.util.List;
 public class IntervalUtils {
     /**
      * Returns the list of Interval objects for the given parameterization intervals.
-     * The intervals are added backwards in time.
+     * The intervals are sorted forwards in time and end at the process length. Parameterization intervals that
+     * lie entirely after the end of the process are left out.
      */
     public static List<Interval> getIntervals(Parameterization parameterization) {
         List<Interval> intervals = new ArrayList<>();
@@ -37,7 +38,10 @@ public class IntervalUtils {
         double currentStartTime = Math.min(0.0, parameterization.getIntervalEndTimes()[0]);
 
         while (currentParameterizationInterval < parameterization.getTotalIntervalCount()) {
-            double currentParameterizationIntervalEndTime = parameterization.getIntervalEndTimes()[currentParameterizationInterval];
+            double currentParameterizationIntervalEndTime = Math.min(
+                    parameterization.getIntervalEndTimes()[currentParameterizationInterval],
+                    parameterization.getTotalProcessLength()
+            );
 
             if (Utils.equalWithPrecision(currentParameterizationIntervalEndTime, currentStartTime) || currentParameterizationIntervalEndTime < currentStartTime) {
                 // the current interval is empty or ends before it starts. this can happen when the interval has a negative end time.

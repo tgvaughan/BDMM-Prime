@@ -171,6 +171,8 @@ public abstract class IntervalODESystem implements FirstOrderDifferentialEquatio
         // needed in case of an error
         double[] initialStateBackup = initialState.clone();
 
+        FirstOrderDifferentialEquations intervalSystem = this.restrictToInterval(interval);
+
         try {
             ContinuousOutputModel intervalResult = new ContinuousOutputModel();
 
@@ -178,7 +180,7 @@ public abstract class IntervalODESystem implements FirstOrderDifferentialEquatio
                     this.integrationMinStep, this.integrationMaxStep, this.absoluteTolerance, this.relativeTolerance
             );
             integrator.addStepHandler(intervalResult);
-            integrator.integrate(this, start, initialState, end, initialState);
+            integrator.integrate(intervalSystem, start, initialState, end, initialState);
             integrator.clearStepHandlers();
 
             return intervalResult;
@@ -196,11 +198,33 @@ public abstract class IntervalODESystem implements FirstOrderDifferentialEquatio
                     this.absoluteTolerance, this.relativeTolerance / 100.0
             );
             integrator.addStepHandler(intervalResult);
-            integrator.integrate(this, start, initialState, end, initialState);
+            integrator.integrate(intervalSystem, start, initialState, end, initialState);
             integrator.clearStepHandlers();
 
             return intervalResult;
         }
+    }
+
+    /**
+     * Returns this system restricted to the given interval. The start time of an interval also is the end time of the
+     * previous one, and time lookups resolve it to the latter. Times at the very start are thus moved slightly into
+     * the interval, such that the rates of the previous interval are never used.
+     */
+    private FirstOrderDifferentialEquations restrictToInterval(Interval interval) {
+        double earliestTime = Math.min(interval.start() + Utils.globalPrecisionThreshold, interval.end());
+
+        return new FirstOrderDifferentialEquations() {
+            @Override
+            public int getDimension() {
+                return IntervalODESystem.this.getDimension();
+            }
+
+            @Override
+            public void computeDerivatives(double t, double[] y, double[] yDot) {
+                // NaN is passed on, such that the system can detect it
+                IntervalODESystem.this.computeDerivatives(Math.max(t, earliestTime), y, yDot);
+            }
+        };
     }
 
     /**
@@ -234,9 +258,12 @@ public abstract class IntervalODESystem implements FirstOrderDifferentialEquatio
     }
 
     /**
-     * Checks if the given time lies on a parameterization interval boundary.
+     * Checks if the given time lies on a boundary between two parameterization intervals. The end of the process
+     * is not such a boundary, since the initial states already account for it.
      */
     private boolean isParameterizationIntervalBoundary(double time) {
+        if (!Utils.lessThanWithPrecision(time, this.parameterization.getTotalProcessLength())) return false;
+
         for (int i = 0; i < this.parameterization.getTotalIntervalCount() - 1; i++) {
             double endTime = this.parameterization.getIntervalEndTimes()[i];
             if (Utils.equalWithPrecision(endTime, time)) return true;

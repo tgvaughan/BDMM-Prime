@@ -87,20 +87,20 @@ public class ExtinctionProbabilities {
     }
 
     /**
-     * Returns the continuous output model for the given time.
+     * Returns the continuous output model for the given time. If the time lies on a boundary, the model of the
+     * interval that ends there is returned.
+     * <p>
+     * Only the initial times of the models are compared. They are exact, while the final times are subject to
+     * rounding errors of the integration and can leave gaps between the models.
      */
     public ContinuousOutputModel getOutputModel(double time) {
-        if (time > this.outputModels[0].getInitialTime()) {
-            return this.outputModels[0];
-        }
-
-        for (ContinuousOutputModel model : this.outputModels) {
-            if (model.getInitialTime() >= time && time > model.getFinalTime()) {
-                return model;
+        for (int i = this.outputModels.length - 1; i > 0; i--) {
+            if (time <= this.outputModels[i].getInitialTime()) {
+                return this.outputModels[i];
             }
         }
 
-        return this.outputModels[this.outputModels.length - 1];
+        return this.outputModels[0];
     }
 
     /**

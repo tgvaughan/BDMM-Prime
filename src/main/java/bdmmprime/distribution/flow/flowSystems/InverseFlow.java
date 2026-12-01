@@ -148,46 +148,42 @@ public class InverseFlow implements BaseFlow {
     }
 
     /**
-     * Returns the interval corresponding to the given time.
+     * Returns the interval corresponding to the given time. If the time lies on a boundary, the interval that
+     * starts there is returned.
+     * <p>
+     * Only the initial times of the models are compared. They are exact, while the final times are subject to
+     * rounding errors of the integration and can leave gaps between the models.
      *
      * @param time the time to get the interval for.
      * @return the interval.
      */
     public int getLeftInterval(double time) {
-        if (time < this.outputModels[0].getInitialTime()) {
-            return 0;
-        }
-
-        for (int i = 0; i < this.outputModels.length; i++) {
-            ContinuousOutputModel model = this.outputModels[i];
-
-            if (model.getInitialTime() <= time && time < model.getFinalTime()) {
+        for (int i = this.outputModels.length - 1; i > 0; i--) {
+            if (this.outputModels[i].getInitialTime() <= time) {
                 return i;
             }
         }
 
-        return this.outputModels.length - 1;
+        return 0;
     }
 
     /**
-     * Returns the interval corresponding to the given time.
+     * Returns the interval corresponding to the given time. If the time lies on a boundary, the interval that
+     * ends there is returned.
+     * <p>
+     * Only the initial times of the models are compared. They are exact, while the final times are subject to
+     * rounding errors of the integration and can leave gaps between the models.
      *
      * @param time the time to get the interval for.
      * @return the interval.
      */
     public int getRightInterval(double time) {
-        if (time <= this.outputModels[0].getInitialTime()) {
-            return 0;
-        }
-
-        for (int i = 0; i < this.outputModels.length; i++) {
-            ContinuousOutputModel model = this.outputModels[i];
-
-            if (model.getInitialTime() < time && time <= model.getFinalTime()) {
+        for (int i = this.outputModels.length - 1; i > 0; i--) {
+            if (this.outputModels[i].getInitialTime() < time) {
                 return i;
             }
         }
 
-        return this.outputModels.length - 1;
+        return 0;
     }
 }

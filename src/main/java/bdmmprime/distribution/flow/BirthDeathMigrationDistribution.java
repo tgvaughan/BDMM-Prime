@@ -576,7 +576,7 @@ public class BirthDeathMigrationDistribution extends SpeciesTreeDistribution imp
 
         // create the initial states
 
-        int endInterval = this.parameterization.getTotalIntervalCount() - 1;
+        int endInterval = intervals.getLast().parameterizationInterval();
 
         // the system state consists of the extinction probabilities p0 followed by the survival probabilities 1 - p0
 
