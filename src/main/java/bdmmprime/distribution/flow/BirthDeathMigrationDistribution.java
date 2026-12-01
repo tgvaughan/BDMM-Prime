@@ -183,7 +183,7 @@ public class BirthDeathMigrationDistribution extends SpeciesTreeDistribution imp
     // lower bound for the automatic reduction of the max conditioning number
     private static final double MIN_MAX_CONDITIONING_NUMBER = 1e2;
 
-    private double maxConditioningNumber;
+    double maxConditioningNumber;
     private boolean useLoucaPennellIntervals;
 
     private boolean useInverseFlow;
@@ -210,7 +210,7 @@ public class BirthDeathMigrationDistribution extends SpeciesTreeDistribution imp
     private int numDeviations = 0;
     private double sumDeviation = 0;
 
-    private bdmmprime.distribution.classic.BirthDeathMigrationDistribution bdmmPrime;
+    bdmmprime.distribution.classic.BirthDeathMigrationDistribution bdmmPrime;
 
     private BaseFlow storedFlow;
     private ExtinctionProbabilities storedExtinctionProbabilities;
@@ -509,8 +509,9 @@ public class BirthDeathMigrationDistribution extends SpeciesTreeDistribution imp
         }
 
         if (deviation > 1e-3) {
-            // we decrease the maximum allowed condition number, but not below the floor
-            if (this.maxConditioningNumber > MIN_MAX_CONDITIONING_NUMBER) {
+            // we decrease the maximum allowed condition number, but not below the floor and only if this helps
+            if (this.maxConditioningNumber > MIN_MAX_CONDITIONING_NUMBER
+                    && this.isCausedByMaxConditioningNumber(deviation, bdmmPrimeLikelihood, dummyTree)) {
                 this.maxConditioningNumber = Math.max(0.7 * this.maxConditioningNumber, MIN_MAX_CONDITIONING_NUMBER);
                 Log.info("Max conditioning number decreased to " + this.maxConditioningNumber);
             }
@@ -528,6 +529,34 @@ public class BirthDeathMigrationDistribution extends SpeciesTreeDistribution imp
             double meanDeviation = this.sumDeviation / this.numDeviations;
             Log.debug("Mean deviation was " + meanDeviation + " (sum " + this.sumDeviation + ", num " + this.numDeviations + ")");
         }
+    }
+
+    /**
+     * Checks if the given deviation is at least halved when the current state is evaluated with the lowest maximal
+     * conditioning number. Smaller reductions would be dominated by numerical noise.
+     */
+    private boolean isCausedByMaxConditioningNumber(double deviation, double bdmmPrimeLikelihood, TreeInterface dummyTree) {
+        double currentMaxConditioningNumber = this.maxConditioningNumber;
+        BaseFlow flow = this.currentFlow;
+        double[] posteriorProbs = this.startTypePosteriorProbs.clone();
+        int numFailedEvaluations = this.numFailedEvaluationsSinceReset;
+
+        // this counts as an evaluation, which is why it does not trigger another comparison
+
+        this.maxConditioningNumber = MIN_MAX_CONDITIONING_NUMBER;
+        this.currentFlow = null;
+        double likelihood = this.calculateTreeLogLikelihood(dummyTree);
+
+        // a failed evaluation returns the BDMM-Prime likelihood and has no meaningful deviation
+
+        boolean hasFailed = numFailedEvaluations < this.numFailedEvaluationsSinceReset;
+        double lowestDeviation = Math.abs((likelihood - bdmmPrimeLikelihood) / bdmmPrimeLikelihood);
+
+        this.maxConditioningNumber = currentMaxConditioningNumber;
+        this.currentFlow = flow;
+        this.startTypePosteriorProbs = posteriorProbs;
+
+        return !hasFailed && lowestDeviation <= 0.5 * deviation;
     }
 
     /**
